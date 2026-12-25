@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CMD="${1:-help}"
+
+case "$CMD" in
+  setup)
+    bash "$ROOT_DIR/scripts/termux-setup.sh"
+    ;;
+  doctor)
+    echo "=== Environment Check ==="
+    command -v java >/dev/null && java -version 2>&1 | head -n 1 || echo "java: MISSING"
+    command -v gradle >/dev/null && gradle --version | grep "^Gradle" || echo "gradle: MISSING"
+    command -v unzip >/dev/null && echo "unzip: OK" || echo "unzip: MISSING"
+    command -v zip >/dev/null && echo "zip: OK" || echo "zip: MISSING"
+    test -d /storage/emulated/0/Download && echo "storage: OK" || echo "storage: RUN termux-setup-storage"
+    ;;
+  compile)
+    ZIP_PATH="${2:-}"
+    if [[ -z "$ZIP_PATH" || ! -f "$ZIP_PATH" ]]; then
+      echo "Usage: mczip compile /path/to/mod-source.zip"
+      exit 1
+    fi
+    WORKDIR="$HOME/.mczip_work/$(basename "${ZIP_PATH%.zip}")"
+    rm -rf "$WORKDIR" && mkdir -p "$WORKDIR"
+    unzip -q "$ZIP_PATH" -d "$WORKDIR"
+
+    # Handle zips that wrap everything inside one top-level folder
+    if [[ ! -f "$WORKDIR/build.gradle" && ! -f "$WORKDIR/build.gradle.kts" ]]; then
+      SUBDIR="$(find "$WORKDIR" -maxdepth 2 \( -name "build.gradle" -o -name "build.gradle.kts" \) -printf '%h\n' | head -n 1)"
+      [[ -n "$SUBDIR" ]] && WORKDIR="$SUBDIR"
+    fi
+
+    bash "$ROOT_DIR/scripts/patch-toolchain.sh" "$WORKDIR"
+    echo "Compiling in $WORKDIR ..."
+    (
+      cd "$WORKDIR"
+      gradle build --no-daemon --console=plain \
+        -Dorg.gradle.java.installations.auto-detect=false \
+        -Dorg.gradle.java.installations.auto-download=false
+    )
+    bash "$ROOT_DIR/scripts/export-jar.sh" "$WORKDIR"
+    ;;
+  help|*)
+    echo "mc-mod-zip-compiler-reborn (Termux CLI)"
+    echo "Usage:"
+    echo "  mczip setup              Install Termux build dependencies"
+    echo "  mczip doctor             Check Java, Gradle, zip/unzip, and storage"
+    echo "  mczip compile <mod.zip>  Stage, patch, compile, and export JAR"
+    ;;
+esac
