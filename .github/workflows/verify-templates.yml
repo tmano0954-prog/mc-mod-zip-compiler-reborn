@@ -1,0 +1,27 @@
+name: Verify Templates
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Syntax-check CLI and helper scripts
+        run: |
+          bash -n bin/mczip
+          for f in scripts/*.sh; do
+            echo "Checking $f"
+            bash -n "$f"
+          done
+
+      - name: Verify required files and templates
+        run: |
+          test -f templates/forge-1.7.10/build.gradle
+          test -f templates/forge-1.7.10/gradle.properties
+          test -f templates/forge-1.7.10/settings.gradle
+          test -f .github/workflows/compile-zip.yml
